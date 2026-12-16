@@ -149,20 +149,59 @@ try {
         throw 'Destination exists.'
     }
 
+    # Nothing is removed until the new package is known to be complete: an
+    # update that deletes first and then fails to copy leaves no kit at all.
+    $newTools = @(Get-ChildItem -LiteralPath (Join-Path $root.FullName 'Tools') -Filter *.ps1 -File -ErrorAction SilentlyContinue |
+                  ForEach-Object { $_.Name })
+    if ($newTools.Count -eq 0 -or -not (Test-Path (Join-Path $root.FullName 'Lib\Fieldkit.Common.ps1'))) {
+        throw 'The archive is missing Tools\ or Lib\. Nothing was changed.'
+    }
+
+    $backup = $null
     if (Test-Path -LiteralPath $Destination) {
         Write-Step "Replacing the scripts in $Destination"
-        # Remove only the kit's own folders, never anything a previous run left
-        # behind that is not ours.
+        # Move the kit's own folders aside, never anything else a previous run
+        # left behind. They stay in _previous\<time> until you delete them.
+        $backup = Join-Path $Destination ('_previous\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        $null = New-Item -ItemType Directory -Path $backup -Force
         foreach ($sub in @('Lib', 'Tools', 'Docs')) {
             $p = Join-Path $Destination $sub
-            if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+            if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p -Destination (Join-Path $backup $sub) }
         }
     }
     else {
         Write-Step "Creating $Destination"
     }
     $null = New-Item -ItemType Directory -Path $Destination -Force
-    Copy-Item -Path (Join-Path $root.FullName '*') -Destination $Destination -Recurse -Force
+    try {
+        Copy-Item -Path (Join-Path $root.FullName '*') -Destination $Destination -Recurse -Force -ErrorAction Stop
+    }
+    catch {
+        if ($backup) {
+            foreach ($sub in @('Lib', 'Tools', 'Docs')) {
+                $p = Join-Path $Destination $sub
+                $b = Join-Path $backup $sub
+                if (Test-Path -LiteralPath $b) {
+                    if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
+                    Move-Item -LiteralPath $b -Destination $p
+                }
+            }
+            throw "Copying the new version failed, so the previous version was put back: $($_.Exception.Message)"
+        }
+        throw
+    }
+
+    # A tool you dropped into Tools\ yourself is not in the package. Carry it
+    # over instead of losing it with the old folder.
+    if ($backup -and (Test-Path -LiteralPath (Join-Path $backup 'Tools'))) {
+        $kept = @(Get-ChildItem -LiteralPath (Join-Path $backup 'Tools') -Filter *.ps1 -File |
+                  Where-Object { $newTools -notcontains $_.Name })
+        foreach ($k in $kept) {
+            Copy-Item -LiteralPath $k.FullName -Destination (Join-Path $Destination 'Tools') -Force
+            Write-Step "Kept your own tool: $($k.Name)"
+        }
+        Write-Step "Previous version saved in $backup"
+    }
 
     # Files that came from the internet carry a mark of the web, and PowerShell
     # refuses to run them under some execution policies. Clearing it here is

@@ -71,6 +71,7 @@ if (-not (Initialize-FieldkitWorkspace)) { exit 1 }
 $ErrorActionPreference = 'Continue'
 $cfg = Get-FieldkitConfig
 Write-FieldkitLog -Level 'INFO' -Message "Fieldkit $($cfg.Version) started from $here"
+$script:ConsoleModeBefore = Set-FieldkitQuickEdit
 
 # --------------------------------------------------------------------------
 # Remote state, held for the session only.
@@ -702,6 +703,7 @@ while ($true) {
     switch -Regex ($choice) {
         '^[Qq]$' {
             Write-FieldkitLog -Level 'INFO' -Message 'Fieldkit closed'
+            if ($null -ne $script:ConsoleModeBefore) { $null = Set-FieldkitQuickEdit -RestoreMode $script:ConsoleModeBefore }
             Write-Host ''
             Write-Host ("  Output is in {0}" -f $cfg.OutputRoot) -ForegroundColor Green
             Write-Host ("  Log is in    {0}" -f $cfg.LogRoot)    -ForegroundColor Green

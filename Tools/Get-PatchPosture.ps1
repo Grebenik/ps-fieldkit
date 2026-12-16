@@ -102,10 +102,10 @@ Invoke-FieldkitSection -Name 'Is the update source reachable' -OutputFolder $out
     $port = if ($uri.Port -gt 0) { $uri.Port } else { if ($uri.Scheme -eq 'https') { 443 } else { 80 } }
     $dns  = $null
     try { $dns = (Resolve-DnsName -Name $uri.Host -ErrorAction Stop | Select-Object -First 1).IPAddress }
-    catch { $dns = "DNS DOES NOT RESOLVE: $($_.Exception.Message)" }
+    catch { $dns = "DNS LOOKUP FAILED (name missing, or DNS unreachable from here): $($_.Exception.Message)" }
 
     $reach = 'not tested'
-    if ($dns -notlike 'DNS DOES NOT RESOLVE*') {
+    if ($dns -notlike 'DNS LOOKUP FAILED*') {
         try {
             $t = Test-NetConnection -ComputerName $uri.Host -Port $port -WarningAction SilentlyContinue -ErrorAction Stop
             $reach = if ($t.TcpTestSucceeded) { "port $port open" } else { "PORT $port CLOSED OR FILTERED" }

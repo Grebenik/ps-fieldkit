@@ -253,8 +253,20 @@ function Test-FieldkitReachability {
         else      { $r.DNS = 'NO ADDRESS RECORD' }
     }
     catch {
-        $r.DNS    = 'DOES NOT RESOLVE'
-        $r.Detail = "DNS: $($_.Exception.Message)"
+        # Only an authoritative "name does not exist" (9003) means the name is
+        # gone. A timeout or a failing DNS server says nothing about the name,
+        # and reading it as "does not resolve" turns a slow VPN into a list of
+        # stale computer objects. The code is language-neutral; the message is not.
+        $code = $null
+        for ($e = $_.Exception; $null -ne $e -and $null -eq $code; $e = $e.InnerException) {
+            if ($e -is [System.ComponentModel.Win32Exception]) { $code = $e.NativeErrorCode }
+        }
+        $r.DNS = switch ($code) {
+            9003    { 'DOES NOT RESOLVE' }
+            9501    { 'NO ADDRESS RECORD' }
+            default { 'LOOKUP FAILED' }
+        }
+        $r.Detail = "DNS ($(if ($null -ne $code) { $code } else { 'no code' })): $($_.Exception.Message)"
         $r.Transport = 'NONE'
         return [pscustomobject]$r
     }

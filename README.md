@@ -269,6 +269,29 @@ Run `Test-RemoteReadiness` first. Full detail in [Docs/REMOTE.md](Docs/REMOTE.md
 
 ---
 
+## Field notes
+
+[Docs/FIELD-NOTES.md](Docs/FIELD-NOTES.md) collects the ways read-only tooling
+reported something false in real engagements: empty searches read as "not
+affected", failed lookups read as stale records, silent log truncation, cloud
+sign-ins that hang, and PowerShell traps. Read it before writing a new tool.
+
+## What changed in 1.4.0
+
+- **Audit policy reads on any Windows language.** Host Snapshot and Jumpbox
+  Posture parsed the English text of `auditpol`, so on a localized machine the
+  section failed with a misleading "not elevated" message. They now read the
+  CSV form by position and key each row on its subcategory GUID.
+- **A failed DNS lookup is no longer called "does not resolve".** Remote
+  Readiness separates an authoritative "name does not exist" (likely a stale
+  object) from a timeout or DNS server error (not confirmed, reported as NOT
+  READ).
+- **Safer updates.** `Get-Fieldkit -Update` checks the package first, moves the
+  previous version to `_previous\<time>` instead of deleting it, puts it back
+  if the copy fails, and keeps any tool you added to `Tools\` yourself.
+- **QuickEdit is turned off** for the menu's session and restored on exit, so a
+  stray click cannot pause a long run.
+
 ## Adding a tool
 
 Drop a `.ps1` file in `Tools\`. It appears in the menu on the next refresh with

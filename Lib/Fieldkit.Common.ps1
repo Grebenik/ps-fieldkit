@@ -22,7 +22,7 @@ $script:FieldkitConfig = [pscustomobject]@{
     KitRoot    = 'C:\work\Fieldkit'
     OutputRoot = 'C:\work\Output'
     LogRoot    = 'C:\work\Logs'
-    Version    = '1.3.0'
+    Version    = '1.4.0'
 }
 
 function Get-FieldkitConfig { $script:FieldkitConfig }
@@ -378,4 +378,40 @@ function Write-FieldkitHeader {
     Write-Host ("  Time    : {0}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz'))
     if ($OutputFolder) { Write-Host ("  Output  : {0}" -f $OutputFolder) }
     Write-Host ''
+}
+
+function Set-FieldkitQuickEdit {
+    <#
+        Turns console QuickEdit off (or restores a saved mode). With QuickEdit on,
+        one stray click in the window selects text and PAUSES the script until a
+        key is pressed: an overnight run then sits at one line for days and looks
+        exactly like a slow domain controller. Returns the previous mode, or
+        $null when there is no classic console to change (Windows Terminal, ISE,
+        redirected output). Never fatal.
+    #>
+    param([Nullable[uint32]] $RestoreMode)
+    try {
+        if (-not ('Fieldkit.ConsoleMode' -as [type])) {
+            Add-Type -Namespace Fieldkit -Name ConsoleMode -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)] public static extern System.IntPtr GetStdHandle(int nStdHandle);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetConsoleMode(System.IntPtr h, out uint mode);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetConsoleMode(System.IntPtr h, uint mode);
+'@ -ErrorAction Stop
+        }
+        $h = [Fieldkit.ConsoleMode]::GetStdHandle(-10)   # STD_INPUT_HANDLE
+        $mode = [uint32]0
+        if (-not [Fieldkit.ConsoleMode]::GetConsoleMode($h, [ref]$mode)) { return $null }
+        if ($null -ne $RestoreMode) {
+            $null = [Fieldkit.ConsoleMode]::SetConsoleMode($h, [uint32]$RestoreMode)
+            return $mode
+        }
+        $ENABLE_QUICK_EDIT = 0x40; $ENABLE_EXTENDED_FLAGS = 0x80
+        if (($mode -band $ENABLE_QUICK_EDIT) -eq 0) { return $mode }
+        $new = ($mode -band (-bnot [uint32]$ENABLE_QUICK_EDIT)) -bor $ENABLE_EXTENDED_FLAGS
+        if ([Fieldkit.ConsoleMode]::SetConsoleMode($h, [uint32]$new)) {
+            Write-FieldkitLog -Level 'INFO' -Message 'Console QuickEdit turned off for this session (a click can no longer pause a run).'
+        }
+        return $mode
+    }
+    catch { return $null }
 }

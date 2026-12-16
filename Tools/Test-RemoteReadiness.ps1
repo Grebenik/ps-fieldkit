@@ -148,7 +148,8 @@ $rows | Export-Csv -LiteralPath (Join-Path $out 'READINESS.csv') -NoTypeInformat
 $winrm    = @($rows | Where-Object { $_.Transport -eq 'WinRM' })
 $dcom     = @($rows | Where-Object { $_.Transport -eq 'DCOM' })
 $none     = @($rows | Where-Object { $_.Transport -eq 'NONE' -and $_.DNS -eq 'resolves' })
-$noDns    = @($rows | Where-Object { $_.DNS -ne 'resolves' })
+$noDns    = @($rows | Where-Object { $_.DNS -in 'DOES NOT RESOLVE','NO ADDRESS RECORD' })
+$dnsFail  = @($rows | Where-Object { $_.DNS -eq 'LOOKUP FAILED' })
 
 Write-Host ''
 Write-Host ('  ' + ('-' * 70)) -ForegroundColor Cyan
@@ -159,9 +160,10 @@ Write-Host -NoNewline '   WinRM (full sweep OK)   : '; Write-Host $winrm.Count -
 Write-Host -NoNewline '   DCOM only               : '; Write-Host $dcom.Count  -ForegroundColor Yellow
 Write-Host -NoNewline '   Nothing answers         : '; Write-Host $none.Count  -ForegroundColor Red
 Write-Host -NoNewline '   Name does not resolve   : '; Write-Host $noDns.Count -ForegroundColor DarkYellow
+Write-Host -NoNewline '   DNS lookup failed       : '; Write-Host $dnsFail.Count -ForegroundColor DarkYellow
 Write-Host ''
 
-$notes.Add("Probed $($rows.Count) target(s): $($winrm.Count) WinRM, $($dcom.Count) DCOM only, $($none.Count) answering nothing, $($noDns.Count) not resolving in DNS.")
+$notes.Add("Probed $($rows.Count) target(s): $($winrm.Count) WinRM, $($dcom.Count) DCOM only, $($none.Count) answering nothing, $($noDns.Count) not resolving in DNS, $($dnsFail.Count) DNS lookup(s) failed.")
 
 if ($winrm.Count -eq 0 -and $rows.Count -gt 0) {
     Write-Host '   NO TARGET ANSWERS WinRM.' -ForegroundColor Red
@@ -184,6 +186,10 @@ if ($none.Count) {
 
 if ($noDns.Count) {
     $notes.Add("$($noDns.Count) name(s) do not resolve in DNS. If these came from Active Directory they are most likely STALE COMPUTER OBJECTS rather than unreachable servers, which is housekeeping and not an exposure. Confirm before counting them as either.")
+}
+
+if ($dnsFail.Count) {
+    $notes.Add("NOT READ  $($dnsFail.Count) DNS lookup(s) FAILED (timeout or DNS server error). That says nothing about the names: they are neither stale nor unreachable until a lookup answers. Re-run from a machine with a working DNS path before counting them.")
 }
 
 Write-FieldkitSummary -Title 'Remote Readiness' -OutputFolder $out -Notes $notes

@@ -732,14 +732,29 @@ Invoke-FieldkitSection -Name 'AppLocker policy' -OutputFolder $out -Notes $notes
 }
 
 Invoke-FieldkitSection -Name 'Audit policy' -OutputFolder $out -Notes $notes -Body {
-    $raw = & auditpol.exe /get /category:* 2>&1
+    # /r prints CSV: Machine Name, Policy Target, Subcategory, Subcategory GUID,
+    # Inclusion Setting, Exclusion Setting. Header words and setting text are
+    # localized (a Finnish or German server prints neither "Subcategory" nor
+    # "No Auditing"), so rows are recognized by the GUID column and parsed by
+    # position. The GUID is the stable key; compare runs across machines on it.
+    # The exit code is the only reliable failure signal from a native tool.
+    $raw = @(& auditpol.exe /get /category:* /r 2>&1)
     $code = $LASTEXITCODE
-    if ($code -ne 0 -or -not ($raw -match 'Subcategory')) {
-        throw "auditpol returned exit code $code"
+    $rows = @($raw | Where-Object { "$_".Trim() } |
+              ConvertFrom-Csv -Header 'Machine','Target','Subcategory','Guid','Inclusion','Exclusion' |
+              Where-Object { $_.Guid -match '^\{[0-9A-Fa-f-]{36}\}$' })
+    if ($code -ne 0 -or $rows.Count -eq 0) {
+        $why = if ($code -eq 1314 -or "$raw" -match '0x00000522') { 'the session is not elevated' } else { 'see the auditpol output in the log' }
+        throw "auditpol returned exit code $code and no subcategory rows ($why)."
     }
-    $raw | ForEach-Object {
-        if ($_ -match '^\s+(.+?)\s{2,}(.+?)\s*$') {
-            [pscustomobject]@{ Subcategory = $Matches[1].Trim(); Setting = $Matches[2].Trim() }
+    $english = @{ 'No Auditing' = 'None'; 'Success' = 'Success'; 'Failure' = 'Failure'; 'Success and Failure' = 'SuccessAndFailure' }
+    foreach ($r in $rows) {
+        $setting = "$($r.Inclusion)".Trim()
+        [pscustomobject]@{
+            Subcategory     = "$($r.Subcategory)".Trim()
+            SubcategoryGuid = $r.Guid
+            Setting         = $setting
+            SettingCode     = $(if ($english.ContainsKey($setting)) { $english[$setting] } else { '' })
         }
     }
 }
